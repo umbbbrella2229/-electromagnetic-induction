@@ -54,12 +54,18 @@
 
       <!-- Waveform Canvas -->
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 shadow-lg">
-        <div class="flex items-center justify-between mb-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
           <span id="graphTitle" class="text-xs font-semibold text-slate-300">유도기전력 (EMF) 실시간 파형</span>
-          <span id="graphLegend" class="text-[11px] text-blue-400">시간(t) →</span>
+          <div id="graphLegend" class="flex items-center gap-3 text-[11px] text-slate-400">
+            <span id="yAxisHint" class="text-amber-300">Y축: 유도기전력 ε (+ / 0 / -)</span>
+            <span class="text-blue-400">X축: 시간 (t) →</span>
+          </div>
         </div>
-        <div class="h-24 sm:h-28 bg-slate-950/80 rounded-xl border border-slate-800/80 overflow-hidden">
+        <div class="h-28 sm:h-32 bg-slate-950/80 rounded-xl border border-slate-800/80 overflow-hidden">
           <canvas id="waveCanvas"></canvas>
+        </div>
+        <div id="graphCaption" class="mt-1.5 text-[11px] text-slate-400">
+          세로축(+)·(-)는 자기선속 변화율(dΦ/dt)에 따른 유도기전력의 크기와 방향을 나타냅니다.
         </div>
       </div>
     </section>
@@ -129,6 +135,8 @@
     const infoBox = document.getElementById('infoBox');
     const canvasHint = document.getElementById('canvasHint');
     const graphTitle = document.getElementById('graphTitle');
+    const yAxisHint = document.getElementById('yAxisHint');
+    const graphCaption = document.getElementById('graphCaption');
 
     // --- Canvas Resize Helper ---
     function resizeCanvas(canvas) {
@@ -150,6 +158,9 @@
       if (currentMode === 'faraday') {
         canvasHint.textContent = '자석을 좌우로 드래그하거나 자동 왕복을 시작하세요';
         graphTitle.textContent = '유도기전력 (EMF) 실시간 파형';
+        yAxisHint.textContent = 'Y축: 유도기전력 ε (+ / 0 / -)';
+        yAxisHint.className = 'text-amber-300';
+        graphCaption.textContent = 'X축은 시간(t), Y축은 정규화된 유도기전력(EMF, ±15V 범위 기준)의 크기와 방향입니다.';
         controlsContainer.innerHTML = `
           <div>
             <div class="flex justify-between text-xs mb-1">
@@ -207,6 +218,9 @@
       } else if (currentMode === 'lenz') {
         canvasHint.textContent = '자석을 코일에 가까이하거나 멀리하며 유도 자기장 방향을 관찰하세요';
         graphTitle.textContent = '검류계 편향 (유도전류 방향) 파형';
+        yAxisHint.textContent = 'Y축: 검류계 편향 (+I / 0 / -I)';
+        yAxisHint.className = 'text-emerald-300';
+        graphCaption.textContent = 'X축은 시간(t), Y축은 검류계 바늘 편향(%)으로 자속 변화를 방해하는 유도전류의 방향(+I/-I)을 나타냅니다.';
         controlsContainer.innerHTML = `
           <div>
             <div class="flex justify-between text-xs mb-1">
@@ -582,31 +596,78 @@
         `;
       }
 
-      // Draw Waveform
+      // Draw Waveform with X and Y Axes Labels
       const ww = resizeCanvas(waveCanvas);
       waveCtx.clearRect(0, 0, ww.w, ww.h);
-      waveCtx.strokeStyle = 'rgba(148,163,184,0.2)';
+
+      const padLeft = 48;
+      const padRight = 14;
+      const padTop = 10;
+      const padBottom = 20;
+      const plotW = Math.max(10, ww.w - padLeft - padRight);
+      const plotH = Math.max(10, ww.h - padTop - padBottom);
+      const midY = padTop + plotH / 2;
+
+      // Subtle dashed guide lines at top and bottom
+      waveCtx.save();
+      waveCtx.strokeStyle = 'rgba(148,163,184,0.12)';
+      waveCtx.setLineDash([4, 4]);
+      waveCtx.beginPath();
+      waveCtx.moveTo(padLeft, padTop + 4);
+      waveCtx.lineTo(padLeft + plotW, padTop + 4);
+      waveCtx.moveTo(padLeft, padTop + plotH - 4);
+      waveCtx.lineTo(padLeft + plotW, padTop + plotH - 4);
+      waveCtx.stroke();
+      waveCtx.restore();
+
+      // Main Axes (Y axis, 0 baseline, X axis)
+      waveCtx.strokeStyle = 'rgba(148,163,184,0.4)';
       waveCtx.lineWidth = 1;
       waveCtx.beginPath();
-      waveCtx.moveTo(0, ww.h / 2);
-      waveCtx.lineTo(ww.w, ww.h / 2);
+      waveCtx.moveTo(padLeft, padTop);
+      waveCtx.lineTo(padLeft, padTop + plotH); // Y-axis
+      waveCtx.moveTo(padLeft, midY);
+      waveCtx.lineTo(padLeft + plotW, midY); // 0 baseline
+      waveCtx.moveTo(padLeft, padTop + plotH);
+      waveCtx.lineTo(padLeft + plotW, padTop + plotH); // X-axis
       waveCtx.stroke();
 
-      const plotLine = (data, color) => {
-        if (data.length < 2) return;
-        waveCtx.strokeStyle = color;
+      // Y-axis tick labels
+      waveCtx.font = '10px Inter, sans-serif';
+      waveCtx.textAlign = 'right';
+      waveCtx.textBaseline = 'middle';
+
+      const topLabel = currentMode === 'faraday' ? '+EMF' : '+I';
+      const botLabel = currentMode === 'faraday' ? '-EMF' : '-I';
+
+      waveCtx.fillStyle = '#fca5a5';
+      waveCtx.fillText(topLabel, padLeft - 6, padTop + 4);
+      waveCtx.fillStyle = '#94a3b8';
+      waveCtx.fillText('0', padLeft - 6, midY);
+      waveCtx.fillStyle = '#7dd3fc';
+      waveCtx.fillText(botLabel, padLeft - 6, padTop + plotH - 4);
+
+      // X-axis tick labels
+      waveCtx.fillStyle = '#94a3b8';
+      waveCtx.textAlign = 'left';
+      waveCtx.textBaseline = 'top';
+      waveCtx.fillText('과거', padLeft, padTop + plotH + 4);
+      waveCtx.textAlign = 'right';
+      waveCtx.fillText('시간 (t) → 현재', padLeft + plotW, padTop + plotH + 4);
+
+      // Waveform line
+      if (waveHistory.length >= 2) {
+        waveCtx.strokeStyle = currentMode === 'faraday' ? '#3b82f6' : '#10b981';
         waveCtx.lineWidth = 2;
         waveCtx.beginPath();
-        data.forEach((v, i) => {
-          const x = (i / (MAX_WAVE - 1)) * ww.w;
-          const y = ww.h / 2 - v * (ww.h * 0.4);
+        waveHistory.forEach((v, i) => {
+          const x = padLeft + (i / (MAX_WAVE - 1)) * plotW;
+          const y = midY - v * (plotH * 0.44);
           if (i === 0) waveCtx.moveTo(x, y);
           else waveCtx.lineTo(x, y);
         });
         waveCtx.stroke();
-      };
-
-      plotLine(waveHistory, '#3b82f6');
+      }
 
       requestAnimationFrame(updateAndDraw);
     }
